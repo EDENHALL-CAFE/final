@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Campo Vectorial Completo — Vista Global</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body, html { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: monospace; }
+  
+  video#webcam {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    object-fit: cover; z-index: 1;
+  }
+  
+  canvas#c {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    z-index: 2;
+  }
+
+  #hud {
+    position: fixed; top: 10px; left: 10px; z-index: 3;
+    background: rgba(0,0,0,0.8); color: #00ffcc; padding: 12px; border-radius: 6px;
+    font-size: 12px; pointer-events: none; border: 1px solid rgba(0,255,204,0.2);
+  }
+</style>
+</head>
+<body>
+
+<video id="webcam" autoplay playsinline muted></video>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <strong>VISTA GLOBAL DEL CAMPO</strong><br>
+  F(x,y,z) = (x+2y)i + (yz+1)j + (x-y²)k<br>
+  <span style="color:#fff;">Arrastra para rotar el bloque matemático y analizarlo por completo</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// 1. EQUACIÓN DEL CAMPO
+function F(x, y, z) {
+  return { x: x + 2*y, y: y*z + 1, z: x - y*y };
+}
+
+// 2. ACTIVAR CÁMARA DE FONDO
+const video = document.getElementById('webcam');
+navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false })
+  .then(stream => { video.srcObject = stream; })
+  .catch(err => console.error("Cámara no disponible:", err));
+
+// 3. ESCENA Y CÁMARA ALEJADA (Para ver el bloque completo)
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+
+// Alejamos la cámara en el eje Z y la subimos un poco en Y para tener un ángulo picado (3D)
+camera.position.set(0, 8, 18); 
+camera.lookAt(0, 0, 0); // Apuntar siempre al centro del campo
+
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), alpha: true, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+// 4. GENERAR EL CUBO COMPLETO DE VECTORES
+const campoGroup = new THREE.Group(); // Grupo para contener todas las flechas
+scene.add(campoGroup);
+
+const RANGE = 5;   // Límites del cubo (de -5 a 5 en los 3 ejes)
+const STEP = 1.6;  // Separación ideal para que no se sature de flechas
+
+// Recorremos todo el espacio tridimensional para evaluar los vectores
+for (let x = -RANGE; x <= RANGE; x += STEP) {
+  for (let y = -RANGE; y <= RANGE; y += STEP) {
+    for (let z = -RANGE; z <= RANGE; z += STEP) {
+
+      const fVal = F(x, y, z);
+      const dir = new THREE.Vector3(fVal.x, fVal.y, fVal.z);
+      
+      // Ajuste de longitud para que los vectores no se pisen entre sí
+      const longitud = Math.min(dir.length() * 0.08, 1.4); 
+      dir.normalize();
+
+      // Color dinámico según hacia dónde apunta (Análisis de componentes XYZ -> RGB)
+      const r = Math.abs(dir.x), g = Math.abs(dir.y), b = Math.abs(dir.z);
+      const color = new THREE.Color(r, g, b);
+
+      const origen = new THREE.Vector3(x, y, z);
+      const arrowHelper = new THREE.ArrowHelper(dir, origen, longitud, color, 0.25, 0.08);
+      campoGroup.add(arrowHelper);
+    }
+  }
+}
+
+// Añadimos unos ejes de coordenadas sutiles en el centro para no perder la orientación (X=rojo, Y=verde, Z=azul)
+const axesHelper = new THREE.AxesHelper(2);
+scene.add(axesHelper);
+
+// 5. ROTACIÓN ORBITAL (Mover el mouse/dedo gira todo el campo completo)
+let targetRotationX = 0.5; // Ángulo inicial de inclinación
+let targetRotationY = 0.5;
+let mouseX = 0, mouseY = 0;
+
+let windowHalfX = window.innerWidth / 2;
+let windowHalfY = window.innerHeight / 2;
+
+function onPointerMove(clientX, clientY) {
+  mouseX = (clientX - windowHalfX);
+  mouseY = (clientY - windowHalfY);
+  
+  // Convertimos el movimiento del cursor en rotación para el grupo del campo
+  targetRotationY = mouseX * 0.005;
+  targetRotationX = mouseY * 0.005;
+}
+
+// Eventos de Mouse
+let isDragging = false;
+window.addEventListener('mousedown', () => isDragging = true);
+window.addEventListener('mouseup', () => isDragging = false);
+window.addEventListener('mousemove', e => {
+  if (isDragging) onPointerMove(e.clientX, e.clientY);
+});
+
+// Eventos de Celular (Touch)
+window.addEventListener('touchmove', e => {
+  if (e.touches.length === 1) {
+    onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+  }
+});
+
+// 6. BUCLE DE ANIMACIÓN COHERENTE
+function animate() {
+  requestAnimationFrame(animate);
+
+  // Rotación suave (amortiguada) basada en la interacción del usuario
+  campoGroup.rotation.y += (targetRotationY - campoGroup.rotation.y) * 0.05;
+  campoGroup.rotation.x += (targetRotationX - campoGroup.rotation.x) * 0.05;
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  windowHalfX = window.innerWidth / 2;
+  windowHalfY = window.innerHeight / 2;
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
